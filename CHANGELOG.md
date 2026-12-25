@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.4.0
 
 - `soxr` and `soundfile` are no longer needed (#5). Resampling is now a small numpy filter bank in the package, closer to soxr's best quality on speech than the soxr setting used before (-56 dB against -30 at 48 kHz, -43 against -27 at 8 kHz). WAV files are read and written with the standard library; `pip install "voxlock[audio]"` adds soundfile for MP3, FLAC and other formats.
 - Less delay in the Pipecat and LiveKit filters when the call is not at 16 kHz: resampling now adds 3 ms at 24 and 48 kHz (39 before) and 6 ms at 8 kHz (120 before).
