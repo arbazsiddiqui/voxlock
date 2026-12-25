@@ -92,7 +92,7 @@ for chunk in call_audio:                   # e.g. 40 ms = 640 samples
 send(stream.flush())                       # at the end of the call
 ```
 
-`live()` passes audio through until it has heard 3 seconds of the caller, then isolates. On the 265 Krisp recordings it scores 5.15% word error rate (4.95% on whole files).
+`live()` passes audio through until one voice stands out, usually after 4 to 5 seconds of them talking, then isolates. On the 265 Krisp recordings it scores 5.12% word error rate (4.95% on whole files).
 
 If you already have a sample, from earlier in the call or from a previous call, isolation starts with the first chunk:
 
@@ -115,7 +115,7 @@ from voxlock.pipecat import VoxLockFilter
 params = TransportParams(audio_in_enabled=True, audio_in_filter=VoxLockFilter())
 ```
 
-Passes audio through until it has heard 3 seconds of the caller, then isolates (`voice_sample=` isolates from the start). Any transport rate, Twilio's 8 kHz included. One thread, 61% of a CPU core, 184 ms delay at 16 kHz; `chunk_ms=40` gives 104 ms for 77%. Example: [examples/pipecat_bot.py](examples/pipecat_bot.py). Tested with Pipecat 1.15.0.
+Passes audio through until one voice stands out, usually after 4 to 5 seconds of them talking, then isolates (`voice_sample=` isolates from the start). Any transport rate, Twilio's 8 kHz included. One thread, 61% of a CPU core, 184 ms delay at 16 kHz; `chunk_ms=40` gives 104 ms for 77%. Example: [examples/pipecat_bot.py](examples/pipecat_bot.py). Tested with Pipecat 1.15.0.
 
 ### LiveKit
 
@@ -136,7 +136,7 @@ await session.start(
 )
 ```
 
-One filter per session. Passes audio through until it has heard 3 seconds of the caller, then isolates (`voice_sample=` isolates from the start). One thread, about 68% of a CPU core, 124 ms delay at 16 kHz. Call `preload()` in your prewarm function; `download-files` fetches the model. Example: [examples/livekit_agent.py](examples/livekit_agent.py). Tested with livekit-agents 1.8.10.
+One filter per session. Passes audio through until one voice stands out, usually after 4 to 5 seconds of them talking, then isolates (`voice_sample=` isolates from the start). One thread, about 68% of a CPU core, 124 ms delay at 16 kHz. Call `preload()` in your prewarm function; `download-files` fetches the model. Example: [examples/livekit_agent.py](examples/livekit_agent.py). Tested with livekit-agents 1.8.10.
 
 ### sherpa-onnx
 

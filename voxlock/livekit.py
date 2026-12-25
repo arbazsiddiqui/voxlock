@@ -56,8 +56,8 @@ class VoxLockFilter(rtc.FrameProcessor[rtc.AudioFrame]):
     event loop never waits for it; a stretch the model has not finished in time goes out unprocessed.
 
     VoxLock needs about 3 seconds of the caller's voice before it isolates. Without a `voice_sample`, it passes audio
-    through until it has heard 3 seconds of speech, takes those as the sample, and isolates from then on. The lock
-    holds when the caller's track changes (a microphone toggle); a different participant starts over.
+    through until it hears one voice stand out, takes its loudest 3 seconds as the sample, and isolates from then on.
+    The lock holds when the caller's track changes (a microphone toggle); a different participant starts over.
     """
 
     def __init__(

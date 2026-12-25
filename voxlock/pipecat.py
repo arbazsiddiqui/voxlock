@@ -24,7 +24,8 @@ class VoxLockFilter(BaseAudioFilter):
     """Audio filter that isolates the caller's voice with VoxLock.
 
     VoxLock needs about 3 seconds of the caller's voice before it isolates. Without a `voice_sample`, the filter
-    passes audio through until it has heard 3 seconds of speech, takes those as the sample, and isolates from then on.
+    passes audio through until it hears one voice stand out, takes its loudest 3 seconds as the sample, and isolates
+    from then on.
     Each frame comes back at the size it came in, a fixed delay behind (184 ms with the default 80 ms chunks at
     16 kHz). The model runs on its own thread, so the transport never waits for it; a stretch the model has not
     finished in time goes out unprocessed. Audio is resampled to 16 kHz for the model and back to the transport rate.

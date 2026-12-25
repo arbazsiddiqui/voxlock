@@ -88,7 +88,8 @@ class VoxLock:
 
     def live(self, sec=3.0):
         """A live stream that finds the caller by itself: it passes audio through until it has heard `sec` seconds
-        of speech, takes those as the voice sample, and isolates from then on. `sec` must be at least 3."""
+        of speech with one voice standing out, takes the loudest `sec` seconds so far as the voice sample, and isolates
+        from then on. `sec` must be at least 3."""
         if sec < SAMPLE / SR:
             raise ValueError(f"sec must be at least 3, got {sec}")
         return LiveStream(self, sec)
@@ -169,22 +170,26 @@ class Stream:
         return y
 
 class LiveStream:
-    """Pass-through until `sec` seconds of speech are heard, then a Stream locked to that speech.
+    """Pass-through until one voice stands out, then a Stream locked to the loudest `sec` seconds heard so far.
 
-    Speech = 10 ms frames at least `margin` dB above the noise floor, the quietest frame of the last 2 s. A window
-    minimum keeps finding the gaps between words, so a caller who talks without pausing still fills the sample.
+    Levels are 10 ms frames against the last 2 s. Speech = at least `margin` dB above the quietest frame; a window
+    minimum keeps finding the gaps between words, so a caller who talks without pausing still counts. A room full of
+    people passes that too, so the lock also needs CLEAR frames where someone is well above the room: 8 dB over its
+    20th percentile, or 20 dB over the quietest frame. Twice `sec` of frames 10 dB over the quietest one lock without
+    them, for a compressed line in a noisy room.
     Digital silence (below -90 dBFS, e.g. before a microphone opens) is left out of the floor, or the line noise
     after it would count as speech.
     At the switch the stream is first run over the call so far (up to 30 s), whose output is dropped, and the isolated
     audio fades in over 10 ms. A stream started mid-speech from an empty LSTM state can take the caller for
     background and keep them muted for the rest of the call; one that has heard the call from its start does not."""
 
-    WARM, FADE, FLOOR = 30 * SR, 160, 200
+    WARM, FADE, FLOOR, CLEAR = 30 * SR, 160, 200, 45
 
-    def __init__(self, vl, sec=3.0, margin=10.0):
-        self.vl, self.need, self.margin = vl, int(sec * SR / 160), margin
+    def __init__(self, vl, sec=3.0, margin=6.0):
+        self.vl, self.sec, self.need, self.margin = vl, sec, int(sec * SR / 160), margin
         self.stream = None
-        self.voiced, self.energy = [], deque(maxlen=self.FLOOR)
+        self.frames, self.energy = deque(maxlen=self.WARM // 160), deque(maxlen=self.FLOOR)
+        self.speech = self.clear = self.loud = 0   # frames so far that pass each level
         self.rest = np.zeros(0, np.float32)        # samples not yet in a whole 10 ms frame
         self.recent, self.n_recent = [], 0         # input chunks so far, trimmed to about the last WARM samples
         self.skip = 0                              # stream output samples still to drop (the warm-up)
@@ -220,20 +225,33 @@ class LiveStream:
         x = np.concatenate([self.rest, chunk])
         n = len(x) // 160
         for f in x[: n * 160].reshape(n, 160):
-            e = 10 * np.log10((f ** 2).mean() + 1e-10)
-            if e > -90:
-                self.energy.append(e)
-            if len(self.energy) >= 20 and e >= min(self.energy) + self.margin:
-                self.voiced.append(f)
-        self.rest = x[n * 160:]
-        if len(self.voiced) >= self.need:
-            self.stream = self.vl.stream(np.concatenate(self.voiced[: self.need]))
-            self.voiced = []; self.energy.clear()
-            warm = np.concatenate(self.recent)[-self.WARM:]
-            self.recent, self.n_recent = [], 0
-            self.skip = len(warm)
-            self._isolated_warm(warm, frames_per_run)
+            if self._hear(f):
+                sample = loud_sample(np.concatenate(self.frames), self.sec, within=self.WARM / SR)
+                break
+        else:
+            self.rest = x[n * 160:]
+            return chunk
+        self.stream = self.vl.stream(sample)
+        self.frames.clear(); self.energy.clear()
+        warm = np.concatenate(self.recent)[-self.WARM:]
+        self.recent, self.n_recent = [], 0
+        self.skip = len(warm)
+        self._isolated_warm(warm, frames_per_run)
         return chunk
+
+    def _hear(self, f):
+        """Takes one 10 ms frame; True once there is a voice to lock to."""
+        e = 10 * np.log10((f ** 2).mean() + 1e-10)
+        self.frames.append(f)
+        if e > -90:
+            self.energy.append(e)
+        if len(self.energy) < 20:
+            return False
+        lv = sorted(self.energy)
+        self.speech += e >= lv[0] + self.margin
+        self.loud += e >= lv[0] + 10
+        self.clear += e >= min(lv[len(lv) // 5] + 8, lv[0] + 20)
+        return self.speech >= self.need and self.clear >= self.CLEAR or self.loud >= 2 * self.need
 
     def _isolated_warm(self, warm, frames_per_run):
         y = self.stream.push(warm, frames_per_run)

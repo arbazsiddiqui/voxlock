@@ -76,6 +76,44 @@ def test_digital_silence_then_line_noise_stays_out_of_the_sample():
     assert from_lead <= 10, f"{from_lead} of the sample's 300 frames are line noise"
 
 
+def speech(sec, seed, pause=0.25):
+    """Speech-like audio: syllables whose level varies as in real speech, with short pauses, at about -25 dBFS."""
+    r = np.random.default_rng(seed)
+    out, n = [], 0
+    while n < sec * SR:
+        k = int(r.uniform(0.12, 0.3) * SR)
+        level = -100 if r.random() < pause else -25 + r.normal(0, 6)
+        s = r.standard_normal(k) * np.hanning(k) ** 0.5
+        out.append(s / np.sqrt((s ** 2).mean()) * 10 ** (level / 20)); n += k
+    return np.concatenate(out)[: int(sec * SR)].astype(np.float32)
+
+
+def crowd(sec, dbfs, people=12):
+    x = sum(speech(sec, 100 + k) for k in range(people))
+    return (x / np.sqrt((x ** 2).mean()) * 10 ** (dbfs / 20)).astype(np.float32)
+
+
+def test_locks_within_six_seconds_in_a_crowd():
+    for seed in range(5):
+        _, t = lock(speech(15, seed) + crowd(15, -30))
+        assert t is not None and t < 6.0, (seed, t)
+
+
+def test_a_crowd_before_the_talker_is_not_the_sample():
+    for seed in range(5):
+        talk = np.concatenate([np.zeros(6 * SR, np.float32), speech(12, seed)])
+        sample, t = lock(talk + crowd(18, -32))
+        assert t > 6.0, (seed, t)
+        assert 10 * np.log10((sample ** 2).mean()) > -29, seed
+
+
+def test_a_few_clicks_do_not_lock():
+    x = noise(20, -60)
+    for s in range(SR, len(x), 2 * SR):
+        x[s: s + SR // 10] += noise(0.1, -20)
+    assert lock(x)[0] is None
+
+
 def test_chunk_size_does_not_matter():
     audio = np.concatenate([noise(1.0, -60), talker(6.0)])
     first = lock(audio, 160)[0]

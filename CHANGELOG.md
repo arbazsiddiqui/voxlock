@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.2
+
+- `live()`, and with it the Pipecat and LiveKit filters, locks onto the caller sooner in a noisy room. The lock waited for 3 seconds of sound 10 dB above the room, which a crowd close to the caller's level rarely leaves. It now waits for one voice standing out from the room, and takes the loudest 3 seconds so far as the sample instead of the first. With the crowd 5 dB below the caller, the median over 25 speakers went from 7.2 to 4.2 seconds and the slowest tenth from 10.3 to 4.7; in a quiet room from 3.8 to 3.6. On the 265 Krisp recordings the lock came sooner in 218 and later in none, and the word error rate is 5.12% (5.14% before, in the same run).
+- When someone else is louder than the caller, the lock still goes to the louder voice. Pass a sample of the caller for that.
+- Same models.
+
 ## 1.3.1
 
 - A stream's `push()` after `flush()` starts a new segment with the same voice. It used to run the first segment through the model again and return about twice as many samples as it was given (#1). The same goes for `live()`. One call per stream, as in `isolate()` and the Pipecat and LiveKit filters, gives the same output as before.
