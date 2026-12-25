@@ -68,7 +68,7 @@ pip install voxlock
 voxlock call.wav -o caller.wav
 ```
 
-Any sample rate, mono or stereo. The 74 MB model downloads on first use, or ahead of time with `voxlock download`.
+WAV files at any sample rate, mono or stereo; `pip install "voxlock[audio]"` adds MP3, FLAC and the other formats [soundfile](https://github.com/bastibe/python-soundfile) reads. The 74 MB model downloads on first use, or ahead of time with `voxlock download`.
 
 ```python
 import voxlock
@@ -170,7 +170,7 @@ One live call through `VoxLock.stream` with the default `int8` model on one CPU 
 | 40 ms | 77% of a core | 0.77 |
 | 80 ms | 61% of a core | 0.61 |
 
-Below 1 keeps up with the call. 20 ms chunks keep up on two threads (0.86). The model has 27M parameters and 24 ms of algorithmic latency, plus the chunk. On the same machine's NVIDIA L4 GPU (`fp32`, CUDA), a whole recording runs 40 times faster than real time.
+Below 1 keeps up with the call. 20 ms chunks keep up on two threads (0.86). For live calls on a CPU stay with `int8`: `fp16` and `fp32` take about 1.6 times real time in 20 ms chunks. When the model falls behind, the Pipecat and LiveKit filters let that audio through unprocessed and log a warning. The model has 27M parameters and 24 ms of algorithmic latency, plus the chunk. On the same machine's NVIDIA L4 GPU (`fp32`, CUDA), a whole recording runs 40 times faster than real time.
 
 ## Quantized models
 

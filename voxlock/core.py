@@ -3,10 +3,13 @@
 Streaming and file mode give the same output: only the LSTM state crosses frames, and it is carried over.
 """
 import warnings
+import wave
 from collections import deque
 from pathlib import Path
 import numpy as np
 import onnxruntime as ort
+
+from .resample import resample
 
 SR, HOP, NFFT, PAD = 16000, 128, 512, 256
 REPO, REVISION = "arbazsiddiqui/voxlock", "2413b292bc2c337bfc19a9802aaf3e011e68e9c4"
@@ -33,12 +36,39 @@ def fit_sample(sample):
         raise ValueError(f"the voice sample must be at least 3 s long, got {len(s) / SR:.2f} s")
     return s if len(s) == SAMPLE else loud_sample(s, within=30.0)[:SAMPLE]
 
+def read_wav(path):
+    """A PCM WAV file, as (samples x channels float32, sample rate)."""
+    with wave.open(str(path)) as f:
+        width, raw = f.getsampwidth(), f.readframes(f.getnframes())
+        shape, sr = (-1, f.getnchannels()), f.getframerate()
+    if width == 1:                             # 8-bit WAV is unsigned
+        x = np.frombuffer(raw, np.uint8).astype(np.float32) / 128 - 1
+    elif width == 3:
+        b = np.frombuffer(raw, np.uint8).reshape(-1, 3)
+        x = np.pad(b, ((0, 0), (1, 0))).copy().view("<i4").ravel().astype(np.float32) / 2 ** 31
+    else:
+        x = np.frombuffer(raw, f"<i{width}").astype(np.float32) / 2 ** (8 * width - 1)
+    return x.reshape(shape), sr
+
+def write_wav(path, audio):
+    """16 kHz mono audio, as 16-bit WAV."""
+    with wave.open(str(path), "wb") as f:
+        f.setnchannels(1); f.setsampwidth(2); f.setframerate(SR)
+        f.writeframes(np.clip(np.rint(np.asarray(audio) * 32768), -32768, 32767).astype("<i2").tobytes())
+
 def load_audio(path):
-    """Any file soundfile reads, as 16 kHz mono float32."""
-    import soundfile as sf, soxr
-    x, sr = sf.read(str(path), dtype="float32", always_2d=True)
+    """An audio file, as 16 kHz mono float32: PCM WAV, or anything soundfile reads if it is installed."""
+    try:
+        import soundfile as sf
+    except ModuleNotFoundError:
+        try:
+            x, sr = read_wav(path)
+        except (wave.Error, EOFError) as e:
+            raise ImportError(f'{path} is not a PCM WAV file; other formats need pip install "voxlock[audio]"') from e
+    else:
+        x, sr = sf.read(str(path), dtype="float32", always_2d=True)
     x = x.mean(1)
-    return (soxr.resample(x, sr, SR) if sr != SR else x).astype(np.float32)
+    return (resample(x, sr, SR) if sr != SR else x).astype(np.float32)
 
 PRECISIONS = {                             # name: (enroll file, chunk file) in onnx/v2/
     "int8": ("enroll", "chunk_int8"),         # LSTMs in 8-bit

@@ -52,7 +52,7 @@ class VoxLockFilter(rtc.FrameProcessor[rtc.AudioFrame]):
 
     Pass it as `room_io.AudioInputOptions(noise_cancellation=VoxLockFilter())`, one per session. Each frame comes back
     at the size it came in, a fixed delay behind: two frames plus 24 ms at a 16 kHz session (124 ms with LiveKit's
-    50 ms frames), plus up to 39 ms for resampling at 24 or 48 kHz. The model runs on its own thread, so the agent's
+    50 ms frames), plus 3 ms for resampling at 24 or 48 kHz. The model runs on its own thread, so the agent's
     event loop never waits for it; a stretch the model has not finished in time goes out unprocessed.
 
     VoxLock needs about 3 seconds of the caller's voice before it isolates. Without a `voice_sample`, it passes audio

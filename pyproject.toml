@@ -6,7 +6,7 @@ readme = "README.pypi.md"
 requires-python = ">=3.9"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
-dependencies = ["numpy>=1.24", "onnxruntime>=1.17", "huggingface_hub>=0.20", "soundfile>=0.12", "soxr>=0.3"]
+dependencies = ["numpy>=1.24", "onnxruntime>=1.17", "huggingface_hub>=0.20"]
 authors = [{ name = "Arbaz Siddiqui", email = "arbaz00@gmail.com" }]
 keywords = ["voice isolation", "background voice cancellation", "target speaker extraction", "speech enhancement", "voice agents", "telephony", "speech-to-text", "streaming", "real-time", "onnx", "int8", "pipecat", "livekit", "livekit-agents", "noise-cancellation"]
 classifiers = [
@@ -19,6 +19,7 @@ classifiers = [
 ]
 
 [project.optional-dependencies]
+audio = ["soundfile>=0.12"]
 pipecat = ["pipecat-ai>=1.12"]
 livekit = ["livekit-agents>=1.8"]
 

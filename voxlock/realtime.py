@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import atexit
 import logging
+import math
 import queue
 import threading
 import weakref
@@ -14,20 +15,16 @@ import weakref
 import numpy as np
 
 from .core import SR, VoxLock
-
-try:
-    import soxr
-except ModuleNotFoundError as e:
-    raise ImportError("VoxLock's real-time filters need soxr: pip install soxr") from e
+from .resample import Resampler
 
 logger = logging.getLogger("voxlock")
 
 LATENCY_MS = 24     # VoxLock's algorithmic latency
+CHECK_S = 5         # how often a locked call is checked for falling behind; the first two checks are the catch-up
 
 _models: dict[tuple, VoxLock] = {}
 _models_lock = threading.Lock()
 _callers: weakref.WeakSet = weakref.WeakSet()
-_holds: dict[int, int] = {}
 
 
 @atexit.register
@@ -51,20 +48,11 @@ def preload(*, model_dir: str | None = None, precision: str = "int8", threads: i
 
 
 def _resamplers(rate):
-    """soxr streams to 16 kHz and back, and the most samples the pair holds back at `rate`."""
+    """Resamplers to 16 kHz and back, and the most samples the pair holds back at `rate`."""
     if rate == SR:
         return None, None, 0
-    # "LQ" holds back half what the default does and is still exact to about 100 dB, beyond what the model hears
-    pair = lambda: (soxr.ResampleStream(rate, SR, 1, dtype="float32", quality="LQ"),
-                    soxr.ResampleStream(SR, rate, 1, dtype="float32", quality="LQ"))
-    if rate not in _holds:
-        down, up = pair()
-        step, n_in, n_out, worst = rate // 100, 0, 0, 0     # soxr releases audio in blocks: take the most it holds
-        for _ in range(200):
-            n_in += step; n_out += len(up.resample_chunk(down.resample_chunk(np.zeros(step, np.float32))))
-            worst = max(worst, n_in - n_out) if n_out else worst
-        _holds[rate] = worst
-    return (*pair(), _holds[rate])
+    down, up = Resampler(rate, SR), Resampler(SR, rate)
+    return down, up, down.half + math.ceil(up.half * rate / SR)
 
 
 class Caller:
@@ -94,7 +82,7 @@ class Caller:
         self.iso_at = 0
         self.taken = 0                       # input samples of the current segment the model has run
         self.rate = self.delay = 0
-        self.closed = False
+        self.closed = self.warned = False
         self.thread = threading.Thread(target=self._work, name="voxlock", daemon=True)
         self.thread.start()
         _callers.add(self)
@@ -115,6 +103,7 @@ class Caller:
         self.gain = 0.0
         self.fade = 1.0 / max(1, rate // 100)          # 10 ms crossfades
         self.missed = 0                                # samples sent out unprocessed after the lock
+        self.checks = self.since = self.missed_then = 0
         self.seg += 1
         with self.lock:
             self.iso = np.zeros(0, np.float32); self.iso_at = 0; self.taken = 0
@@ -148,7 +137,7 @@ class Caller:
                     pending, n_pending, taken = [], 0, 0
                     skip = n_in - n_out                        # the previous segment's tail, still inside the stream
                 elif item[1] == seg:
-                    x = down.resample_chunk(item[2]) if down else item[2]
+                    x = down.push(item[2]) if down else item[2]
                     pending.append(x); n_pending += len(x); taken += len(item[2])
             if n_pending < max(chunk, 1):
                 continue
@@ -163,7 +152,7 @@ class Caller:
                     return
                 n_in += len(x[i: i + SR]); n_out += len(y)
                 cut = min(skip, len(y)); skip -= cut; y = y[cut:]
-                y = up.resample_chunk(y) if up else y
+                y = up.push(y) if up else y
                 with self.lock:
                     if seg == self.seg:
                         self.iso = np.concatenate([self.iso, y.astype(np.float32, copy=False)])
@@ -172,6 +161,18 @@ class Caller:
                 if seg == self.seg:
                     self.taken += taken
             taken = 0
+
+    def _check(self, n):
+        """Say so, once, when the model is too slow for the call: the audio it does not finish goes out unprocessed."""
+        self.since += n
+        if self.since < CHECK_S * self.rate:
+            return
+        late = (self.missed - self.missed_then) / self.since
+        self.checks += 1; self.since = 0; self.missed_then = self.missed
+        if self.checks > 2 and late > 0.05 and not self.warned:
+            self.warned = True
+            logger.warning('VoxLock is not keeping up with the call: %d%% of the last %d s went out unprocessed. Use '
+                           'precision="int8", larger chunks or more threads.', round(100 * late), CHECK_S)
 
     def process(self, x):
         """Input samples in, the same number out, `delay` samples behind."""
@@ -188,6 +189,8 @@ class Caller:
             raw = self.raw[lo - self.raw_at: hi - self.raw_at]
             have = int(np.clip(iso_at + len(iso) - lo, 0, hi - lo)) if locked else 0
             self.missed += (hi - lo - have) if locked else 0
+            if locked:
+                self._check(hi - lo)
             g = np.zeros(hi - lo, np.float32)                   # share of isolated audio: fades in, snaps off
             g[:have] = np.minimum(self.gain + self.fade * np.arange(1, have + 1, dtype=np.float32), 1.0)
             self.gain = float(g[-1])

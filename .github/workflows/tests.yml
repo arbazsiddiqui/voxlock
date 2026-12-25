@@ -17,8 +17,14 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
       - name: Install
-        run: pip install -e ".[livekit]" pytest
+        run: pip install -e . pytest
+      - name: Test without soxr and soundfile
+        run: |
+          ! pip show soxr soundfile
+          pytest -q tests/test_resample.py tests/test_realtime.py tests/test_live.py
+      - name: Install the rest
+        run: pip install -e ".[livekit,audio]" soxr
       - name: Fetch the model
         run: voxlock download
       - name: Test
-        run: pytest -q tests/test_live.py tests/test_sample_length.py tests/test_flush.py tests/test_livekit.py
+        run: pytest -q tests/test_resample.py tests/test_live.py tests/test_sample_length.py tests/test_flush.py tests/test_livekit.py
